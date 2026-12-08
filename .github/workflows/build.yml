@@ -20,6 +20,13 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Find project folder
+        id: p
+        run: |
+          f=$(find . -name settings.gradle -not -path './.git/*' | head -1)
+          if [ -z "$f" ]; then echo "settings.gradle not found - upload the project files to the repo root"; ls -R | head -50; exit 1; fi
+          echo "dir=$(dirname "$f")" >> "$GITHUB_OUTPUT"
+
       - name: Decode keystore
         run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
 
@@ -28,14 +35,15 @@ jobs:
           KEYSTORE_FILE: ${{ runner.temp }}/release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: wordlord
+        working-directory: ${{ steps.p.outputs.dir }}
         run: gradle assembleRelease bundleRelease --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
           name: WordLord-APK
-          path: app/build/outputs/apk/release/*.apk
+          path: ${{ steps.p.outputs.dir }}/app/build/outputs/apk/release/*.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: WordLord-AAB
-          path: app/build/outputs/bundle/release/*.aab
+          path: ${{ steps.p.outputs.dir }}/app/build/outputs/bundle/release/*.aab
