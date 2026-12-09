@@ -12,22 +12,48 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract ZIP and prepare game files
+      - name: Find and extract ZIP
         run: |
           set -e
-          ZIP=$(find . -maxdepth 1 -name '*.zip' | head -n1)
-          if [ -z "$ZIP" ]; then echo "هیچ فایل zip در ریشهٔ ریپازیتوری پیدا نشد"; exit 1; fi
-          echo "Using ZIP: $ZIP"
-          mkdir -p _src
-          unzip -q -o "$ZIP" -d _src
-          IDX=$(find _src -name 'index.html' | head -n1)
-          if [ -z "$IDX" ]; then IDX=$(find _src -name '*.html' | head -n1); fi
-          if [ -z "$IDX" ]; then echo "هیچ فایل html داخل zip پیدا نشد"; exit 1; fi
-          echo "Game entry: $IDX"
-          mkdir -p www
+          echo "=== فایل‌های ریپازیتوری ==="
+          find . -path ./.git -prune -o -type f -print | head -50
+
+          ZIP=$(find . -path ./.git -prune -o -path ./node_modules -prune -o -type f -iname '*.zip' -printf '%T@ %p\n' | sort -rn | head -n1 | cut -d' ' -f2-)
+          if [ -z "$ZIP" ]; then
+            echo "::error::هیچ فایل zip در ریپازیتوری پیدا نشد. فایل zip را آپلود کن."
+            exit 1
+          fi
+          echo "=== ZIP انتخاب‌شده: $ZIP ==="
+
+          extract() {
+            unzip -q -o "$1" -d "$2" || python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$1" "$2"
+          }
+
+          rm -rf _src && mkdir -p _src
+          extract "$ZIP" _src
+
+          IDX=$(find _src -type f -iname 'index.html' | head -n1)
+          if [ -z "$IDX" ]; then IDX=$(find _src -type f -iname '*.html' | head -n1); fi
+
+          # اگر داخل zip یک zip دیگر بود، آن را هم باز کن
+          if [ -z "$IDX" ]; then
+            find _src -type f -iname '*.zip' | while read -r Z; do extract "$Z" "_src/_nested"; done
+            IDX=$(find _src -type f -iname 'index.html' | head -n1)
+            if [ -z "$IDX" ]; then IDX=$(find _src -type f -iname '*.html' | head -n1); fi
+          fi
+
+          if [ -z "$IDX" ]; then
+            echo "::error::داخل zip هیچ فایل html پیدا نشد"
+            find _src -type f | head -50
+            exit 1
+          fi
+          echo "=== فایل ورودی بازی: $IDX ==="
+
+          rm -rf www && mkdir -p www
           cp -r "$(dirname "$IDX")"/. www/
           if [ "$(basename "$IDX")" != "index.html" ]; then cp "$IDX" www/index.html; fi
           rm -rf _src
+          echo "=== محتویات www ==="
           ls -la www
 
       - name: Create Capacitor config
